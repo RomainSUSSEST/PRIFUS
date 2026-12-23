@@ -5,9 +5,23 @@ from decimal import Decimal
 from pathlib import Path
 
 from prifus.model import (
-    Prices, Quote, Recipe, ServerHasPrices, Store, craft_cost, format_amount, key, parse_amount, purchase,
-    relative_date, shared_reading_date, total_quote,
+    Prices, Quote, Recipe, ServerHasPrices, Store, craft_batches, craft_cost, format_amount, key, parse_amount,
+    purchase, relative_date, shared_reading_date, total_quote,
 )
+
+
+class CraftBatchesTest(unittest.TestCase):
+    def test_scale_quote_multiplies_value(self):
+        from prifus.model import Quote, scale_quote
+
+        original = Quote(10, market=True, date="2026-01-01T00:00:00+00:00")
+        scaled = scale_quote(original, 4)
+        self.assertEqual(scaled.value, 40)
+        self.assertTrue(scaled.market)
+    def test_batches_cover_wanted_output(self):
+        self.assertEqual(craft_batches(10, 3), 4)
+        self.assertEqual(craft_batches(1, 5), 1)
+        self.assertEqual(craft_batches(5, 5), 1)
 
 
 class PricesTest(unittest.TestCase):
@@ -113,11 +127,40 @@ class StoreTest(unittest.TestCase):
             1: (2, before), 10: (None, now), 100: (None, now),
         })
 
+    def test_favorite_quantity_persists(self):
+        self.store.set_favorite("Imagiro", 7, "Anneau", False, quantity=5)
+        self.assertEqual(self.store.favorites("Imagiro")[7], ("Anneau", False, 5))
+        self.store.set_favorite("Imagiro", 7, "Anneau", False, quantity=12)
+        self.assertEqual(self.store.favorites("Imagiro")[7][2], 12)
+
+    def test_favorite_delete_when_excluded_none(self):
+        self.store.set_favorite("Imagiro", 1, "Objet", False, quantity=3)
+        self.store.set_favorite("Imagiro", 1, "Objet", None)
+        self.assertEqual(self.store.favorites("Imagiro"), {})
+
+    def test_legacy_favorites_table_gains_quantity_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "historique.sqlite3"
+            import sqlite3
+            db = sqlite3.connect(path)
+            db.execute(
+                "CREATE TABLE favorites (server_key TEXT, item_id INTEGER, name TEXT, "
+                "excluded INTEGER NOT NULL, PRIMARY KEY (server_key, item_id))",
+            )
+            db.execute("INSERT INTO favorites VALUES ('imagiro', 1, 'Bois', 0)")
+            db.commit()
+            db.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.favorites("Imagiro"), {1: ("Bois", False, 1)})
+            finally:
+                store.close()
+
     def test_favorites_and_inventory_are_scoped_to_the_server(self):
         self.store.set_active_server("Imagiro", added=("Orukam",))
         self.store.set_favorite("Imagiro", 10, "Laine", True)
         self.store.set_owned("Imagiro", "id:10", 12)
-        self.assertEqual(self.store.favorites("imagiro"), {10: ("Laine", True)})
+        self.assertEqual(self.store.favorites("imagiro"), {10: ("Laine", True, 1)})
         self.assertEqual(self.store.inventory("imagiro"), {"id:10": 12})
         self.assertEqual(self.store.favorites("Orukam"), {})
         self.assertEqual(self.store.inventory("Orukam"), {})

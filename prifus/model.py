@@ -13,6 +13,10 @@ MAX_QUANTITY = 100_000
 UNKNOWN = "- - -"
 
 
+def craft_batches(wanted, output):
+    return ceil(max(1, wanted) / max(1, output))
+
+
 def clean_name(value):
     return unicodedata.normalize("NFC", " ".join(value.split()))
 
@@ -70,6 +74,12 @@ class Quote:
     market: bool = False
     date: str | None = None
     lots: tuple = ()
+
+
+def scale_quote(quote, factor):
+    if quote.value is None:
+        return Quote(date=quote.date)
+    return Quote(quote.value * factor, quote.market, quote.date)
 
 
 def total_quote(quotes):
@@ -240,9 +250,14 @@ class Store:
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS favorites (
                 server_key TEXT, item_id INTEGER, name TEXT, excluded INTEGER NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (server_key, item_id)
             )
         """)
+        try:
+            self.db.execute("ALTER TABLE favorites ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1")
+        except sqlite3.OperationalError:
+            pass
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS inventory (
                 server_key TEXT, item_key TEXT, owned INTEGER NOT NULL, PRIMARY KEY (server_key, item_key)
@@ -250,18 +265,23 @@ class Store:
         """)
 
     def favorites(self, server):
-        return {item_id: (name, bool(excluded)) for item_id, name, excluded in self.db.execute(
-            "SELECT item_id, name, excluded FROM favorites WHERE server_key = ? ORDER BY name, item_id",
-            (key(server),),
-        )}
+        return {
+            item_id: (name, bool(excluded), quantity)
+            for item_id, name, excluded, quantity in self.db.execute(
+                "SELECT item_id, name, excluded, quantity FROM favorites WHERE server_key = ? ORDER BY name, item_id",
+                (key(server),),
+            )
+        }
 
-    def set_favorite(self, server, item_id, name, excluded):
+    def set_favorite(self, server, item_id, name, excluded, *, quantity=1):
         with self.db:
             if excluded is None:
                 self.db.execute("DELETE FROM favorites WHERE server_key = ? AND item_id = ?", (key(server), item_id))
             else:
+                quantity = max(1, int(quantity))
                 self.db.execute(
-                    "INSERT OR REPLACE INTO favorites VALUES (?, ?, ?, ?)", (key(server), item_id, name, excluded),
+                    "INSERT OR REPLACE INTO favorites VALUES (?, ?, ?, ?, ?)",
+                    (key(server), item_id, name, int(excluded), quantity),
                 )
 
     def inventory(self, server):

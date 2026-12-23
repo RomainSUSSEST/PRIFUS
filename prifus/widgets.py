@@ -244,6 +244,57 @@ def favorite_hint(active):
     return "Retirer des favoris" if active else "Ajouter aux favoris"
 
 
+def craft_list_hint(on_list):
+    return "Retirer de la liste" if on_list else "Ajouter à fabriquer"
+
+
+class CraftListButton(tk.Canvas):
+    def __init__(self, parent, command):
+        super().__init__(parent, width=108, height=26, background=colors.SURFACE, highlightthickness=0)
+        self.backdrop = self.create_image(0, 0, anchor="nw")
+        self.caption = self.create_text(54, 13, text="", font=("Montserrat Medium", -12), fill=colors.TEXT)
+        self.invoke_command = command
+        self.bind("<ButtonRelease-1>", self.release)
+        self.bind("<space>", lambda _: self.invoke())
+        self.bind("<Return>", lambda _: self.invoke())
+        self.bind("<FocusIn>", lambda _: self.paint())
+        self.bind("<FocusOut>", lambda _: self.paint())
+        self.hovered = False
+        self.hint = ReadingHint(self, show_date=False)
+        self.bind("<Enter>", self.hover, add="+")
+        self.bind("<Leave>", self.hover, add="+")
+        self.update_state(False, False)
+
+    def release(self, event):
+        if 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            self.invoke()
+
+    def invoke(self):
+        if self.enabled:
+            self.invoke_command()
+
+    def hover(self, event):
+        self.hovered = event.type == tk.EventType.Enter
+        self.paint()
+
+    def paint(self):
+        on_list = self.active
+        label = "Retirer" if on_list else "Fabriquer"
+        self.itemconfigure(self.caption, text=label, fill=colors.TEXT if self.enabled else colors.MUTED)
+        self.delete("focus")
+        if self.focus_get() == self and self.enabled:
+            self.create_rectangle(1, 1, self.winfo_width() - 2, self.winfo_height() - 2,
+                                  outline=colors.TEXT, tags="focus")
+
+    def update_state(self, active, enabled):
+        self.active, self.enabled = active, enabled
+        self.configure(takefocus=enabled, cursor="hand2" if enabled else "")
+        self.paint()
+        self.hint.text = craft_list_hint(active) if enabled else ""
+        if self.hint.popup:
+            self.hint.show()
+
+
 class ItemHeading(tk.Canvas):
     def __init__(self, parent, command):
         super().__init__(parent, width=1, height=90, highlightthickness=0, background=colors.SURFACE)
@@ -256,7 +307,7 @@ class ItemHeading(tk.Canvas):
         self.recipe = self.create_text(96, 0, anchor="nw", font=("Montserrat Medium", -14),
                                        fill=colors.TEXT)
         self.title_font = heading
-        self.favorite = FavoriteButton(self, favorite_stars(self, heading.metrics("ascent")), command)
+        self.craft_list = CraftListButton(self, command)
         self.prices = []
         self.note = ""
         self.lot = self.create_text(0, 0, anchor="e", font=NOTE_FONT, fill=colors.MUTED)
@@ -266,9 +317,8 @@ class ItemHeading(tk.Canvas):
     def refresh_colors(self):
         self.configure(background=colors.SURFACE)
         self.itemconfigure(self.lot, fill=colors.MUTED)
-        self.favorite.configure(background=colors.SURFACE)
-        self.favorite.stars = favorite_stars(self, self.title_font.metrics("ascent"))
-        self.favorite.paint()
+        self.craft_list.configure(background=colors.SURFACE)
+        self.craft_list.paint()
         self.gradient = None
         self.layout()
 
@@ -281,7 +331,7 @@ class ItemHeading(tk.Canvas):
         width = self.winfo_width()
         if width < 2:
             return
-        size = self.favorite.winfo_reqwidth()
+        size = self.craft_list.winfo_reqwidth()
         self.itemconfigure(self.lot, text=self.note)
         note_width = self.bbox(self.lot)[2] - self.bbox(self.lot)[0] if self.note else 0
         reserved = max([note_width, *(line.winfo_reqwidth() for line in self.prices)]) + 12
@@ -311,9 +361,9 @@ class ItemHeading(tk.Canvas):
             if index == 0 and self.note:
                 self.coords(self.lot, width - 12, offset + 9)
                 offset += 19
-        self.favorite.place(x=x, y=y)
-        self.favorite.coords(self.favorite.backdrop, -x, -y)
-        self.favorite.itemconfigure(self.favorite.backdrop, image=self.gradient)
+        self.craft_list.place(x=x, y=y)
+        self.craft_list.coords(self.craft_list.backdrop, -x, -y)
+        self.craft_list.itemconfigure(self.craft_list.backdrop, image=self.gradient)
 
 
 class FavoriteButton(tk.Canvas):
@@ -439,6 +489,11 @@ class Amount:
 @dataclass(frozen=True)
 class RowCheck:
     checked: bool
+
+
+@dataclass(frozen=True)
+class RowQuantity:
+    value: int
 
 
 class RowTitle(tk.Canvas):
@@ -1175,7 +1230,8 @@ class RowList(ttk.Frame):
     """Draw the visible rows only, including when the catalogue has thousands of objects."""
 
     def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None,
-                 stars=None, toggle=None, check_images=None, toggle_check=None, reach_end=None, copy_icon=None):
+                 stars=None, toggle=None, check_images=None, toggle_check=None, toggle_quantity=None, reach_end=None,
+                 copy_icon=None):
         super().__init__(parent, style="Surface.TFrame")
         self.render = render
         self.symbol = symbol
@@ -1190,8 +1246,13 @@ class RowList(ttk.Frame):
         self.toggle = toggle
         self.check_images = check_images
         self.toggle_check = toggle_check
+        self.toggle_quantity = toggle_quantity
         self.check_radius = check_images[0].width() // 2 if check_images else 0
         self.check_centers = {}
+        self.quantity_regions = []
+        self._qty_entry = None
+        self._qty_window = None
+        self._qty_key = None
         self.select_item = select_item
         self.rows = []
         self.selected = None
@@ -1303,6 +1364,43 @@ class RowList(ttk.Frame):
                 return key
         return None
 
+    def quantity_at(self, x, y):
+        for left, right, top, bottom, key, _ in self.quantity_regions:
+            if left <= x <= right and top <= y <= bottom:
+                return key
+        return None
+
+    def finish_quantity_edit(self):
+        entry = self._qty_entry
+        if entry is None:
+            return
+        key = self._qty_key
+        raw = entry.get().strip()
+        if self._qty_window is not None:
+            self.canvas.delete(self._qty_window)
+        entry.destroy()
+        self._qty_entry = self._qty_window = self._qty_key = None
+        if not raw.isdigit() or int(raw) < 1:
+            self.refresh()
+            return
+        value = int(raw)
+        if self.toggle_quantity and key is not None:
+            self.toggle_quantity(key, value)
+        self.refresh()
+
+    def begin_quantity_edit(self, key, center_x, center_y, current):
+        self.finish_quantity_edit()
+        entry = tk.Entry(self.canvas, width=5, justify="center", font=self.body_font)
+        entry.insert(0, str(current))
+        entry.select_range(0, tk.END)
+        self._qty_entry = entry
+        self._qty_key = key
+        self._qty_window = self.canvas.create_window(center_x, center_y, window=entry, anchor="center")
+        entry.focus_set()
+        entry.bind("<Return>", lambda _: self.finish_quantity_edit())
+        entry.bind("<Escape>", lambda _: (setattr(self, "_qty_entry", None), entry.destroy(), self.refresh()))
+        entry.bind("<FocusOut>", lambda _: self.after_idle(self.finish_quantity_edit))
+
     def on_copy(self, x, y):
         for left, right, top, bottom, _key, name in self.copy_regions:
             if left <= x <= right and top <= y <= bottom:
@@ -1337,6 +1435,12 @@ class RowList(ttk.Frame):
         if copied:
             copy_item_name(self.canvas, copied, toast_x=event.x, toast_y=event.y)
             return
+        qty_key = self.quantity_at(event.x, event.y)
+        if qty_key is not None and self.toggle_quantity:
+            for left, right, top, bottom, key, value in self.quantity_regions:
+                if key == qty_key:
+                    self.begin_quantity_edit(key, (left + right) // 2, (top + bottom) // 2, value)
+                    return
         if row is not None:
             if self.on_star(event.x, event.y):
                 self.toggle(row)
@@ -1437,10 +1541,13 @@ class RowList(ttk.Frame):
         self.pending = False
         if not self.canvas.winfo_ismapped():
             return
+        if self._qty_entry is not None:
+            return
         canvas = self.canvas
         canvas.delete("all")
         self.star_centers.clear()
         self.check_centers.clear()
+        self.quantity_regions.clear()
         self.badge_regions.clear()
         self.price_regions.clear()
         self.offset = max(0, min(round(self.offset / self.row_height) * self.row_height, self.max_offset()))
@@ -1481,6 +1588,14 @@ class RowList(ttk.Frame):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
                     self.price_regions.append((left, edge, y, y + self.row_height - 7, value, True))
+                elif isinstance(value, RowQuantity):
+                    text = str(value.value)
+                    w = self.body_font.measure(text) + 12
+                    x = edge - w // 2
+                    box = canvas.create_rectangle(x, center - 12, x + w, center + 12,
+                                                  fill=fill, outline=colors.BORDER, tags="right")
+                    canvas.create_text(edge, center, tags="right", text=text, fill=colors.TEXT, font=self.body_font)
+                    self.quantity_regions.append((x, x + w, center - 12, center + 12, key, value.value))
                 elif isinstance(value, RowCheck):
                     if not self.check_images:
                         continue

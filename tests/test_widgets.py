@@ -299,26 +299,26 @@ class ViewportTableTest(unittest.TestCase):
             self.wait_closed(prices)
             root.update()
             self.assertIsNone(root.grab_current())
-            app.favorites = {1: ("Arc", False)}
+            app.favorites = {1: ("Arc", False, 1)}
             app.refresh_favorites()
-            app.show_page("Favoris")
+            app.show_page("À fabriquer")
             root.update()
             self.assertEqual(app.favorite_craft_total.displayed_amount[0], 101)
             from prifus.palette import colors
             from prifus.model import Quote
-            key = (app.server.get(), 1)
+            key = (str(app.server.get()), 1)
             base = (app.server.get(), 1, "Arc", False, None, (1, [("Bois", None, 3)]), 1)
             for hdv, tint in ((Quote(120), None), (Quote(100, True), colors.NEGATIVE),
                               (Quote(101, True), colors.POSITIVE), (Quote(120, True), colors.POSITIVE),
                               (Quote(), None)):
-                app.favorite_list_payload = {key: (*base, hdv, Quote(101, True))}
-                craft_amount = app.favorite_list_row(key).cells[1]
+                app.favorite_list_payload = {key: (*base, hdv, Quote(101, True), 1)}
+                craft_amount = app.favorite_list_row(key).cells[2]
                 self.assertEqual(craft_amount.tint, tint)
             app.favorite_best.set(True)
             app.refresh_favorites()
             root.update()
             self.assertEqual(app.favorite_craft_total.displayed_amount[0], 31)
-            app.show_favorite_tab("Ingrédients")
+            app.show_favorite_tab("À acheter")
             root.update()
             self.assertEqual(app.favorite_recipe_remaining.displayed_amount[0], 21)
             app.pin_button.command()
@@ -464,7 +464,7 @@ class ViewportTableTest(unittest.TestCase):
                 root.update()
                 self.assertEqual(root.attributes("-topmost"), pinned)
                 self.assertIs(app.pin_button.image, app.ui_icons[icon])
-            app.show_page("Favoris")
+            app.show_page("À fabriquer")
             for width in (960, 620):
                 root.geometry(f"{width}x640+10000+10000")
                 root.update()
@@ -487,14 +487,14 @@ class ViewportTableTest(unittest.TestCase):
                 root.focus_get().event_generate("<Tab>")
                 root.update()
                 focused = str(root.focus_get())
-                self.assertFalse(focused.startswith(str(app.pages["Favoris"]) + "."))
+                self.assertFalse(focused.startswith(str(app.pages["À fabriquer"]) + "."))
                 self.assertFalse(focused.startswith(str(app.pages["Fiche"]) + "."))
                 for cached, _ in app.prepared.values():
                     self.assertFalse(focused.startswith(str(cached) + "."))
             app.refresh_button.event_generate("<Enter>")
             self.assertEqual(app.refresh_button.hint.popup.winfo_children()[0]["text"], "Mettre à jour le catalogue")
             app.refresh_button.event_generate("<Leave>")
-            for source in ("Favoris", "Catalogue"):
+            for source in ("À fabriquer", "Catalogue"):
                 app.show_page(source)
                 app.open_item("Arc", None)
                 self.assertEqual(app.active_tab, "Fiche")
@@ -752,7 +752,7 @@ class ViewportTableTest(unittest.TestCase):
         from prifus.controls import Tabs
 
         root = self.create_root(660, 240)
-        tabs = Tabs(root, ("Fiche", "Catalogue", "Favoris"), lambda _: None)
+        tabs = Tabs(root, ("Fiche", "Catalogue", "À fabriquer"), lambda _: None)
         tabs.pack(fill="x")
         root.update()
         items = tabs.find_all()
@@ -807,9 +807,8 @@ class ViewportTableTest(unittest.TestCase):
         self.assertEqual(favorites, {7})
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
-    def test_item_star_fits_beside_short_and_wrapped_names(self):
+    def test_craft_button_fits_beside_short_and_wrapped_names(self):
         from prifus.app import App
-        from prifus.assets import favorite_stars
         from prifus.palette import colors, channels
         from prifus.theme import configure_theme
 
@@ -821,21 +820,15 @@ class ViewportTableTest(unittest.TestCase):
         app.build_comparison(root)
         app.comparison.pack(fill="both", expand=True)
         app.item_market.show(12345678)
-        button = app.favorite_button
+        button = app.craft_list_button
         heading = app.heading
-        size = button.stars[0].width()
-        for icon, reference in zip(button.stars, favorite_stars(root, size)):
-            center = size // 2
-            self.assertEqual(icon.get(center, center), reference.get(center, center))
-            self.assertTrue(icon.transparency_get(0, 0))
+        size = button.winfo_width()
         for name in ("Cape", "Amulette de la grande aventure aux confins du monde des Douze", "Anneau"):
             heading.show(name, "Niveau 56", "3 ingrédients")
             root.update()
             _, top, right, bottom = heading.bbox(heading.title)
             self.assertEqual(button.winfo_x() - right, 6)
-            self.assertEqual(button.winfo_width(), size)
             self.assertLessEqual(button.winfo_x() + size, heading.winfo_width())
-            self.assertLessEqual(abs(button.winfo_y() * 2 + size - top - bottom), 1)
             self.assertLessEqual(heading.bbox(heading.recipe)[3], heading.winfo_height())
             gradient = heading.gradient
             right, base = gradient.width() - 1, gradient.height() - 1
@@ -871,10 +864,10 @@ class ViewportTableTest(unittest.TestCase):
         app.to_amount = App.to_amount
         opened = []
         app.open_item = lambda name, key: opened.append(key)
-        app.favorites = {1: ("Cape", False), 2: ("Coiffe", True)}
+        app.favorites = {1: ("Cape", False, 1), 2: ("Coiffe", True, 1)}
         app.select_favorite_item = lambda key: setattr(app, "favorite_selection", key)
         excluded = []
-        app.set_favorite = lambda item_id, name, skip: excluded.append((item_id, skip))
+        app.set_favorite = lambda item_id, name, skip, quantity=1: excluded.append((item_id, skip))
 
         def render(key):
             return app.favorite_list_row(key)
@@ -884,7 +877,7 @@ class ViewportTableTest(unittest.TestCase):
         app.toggle_favorite_exclude = lambda key: App.toggle_favorite_exclude(app, key)
         table = RowList(
             root,
-            (("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
+            (("Qté", 52), ("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
             render, app.currency, name_heading="Nom",
             open_item=app.open_favorite_item,
             select_item=app.select_favorite_item,
@@ -895,8 +888,8 @@ class ViewportTableTest(unittest.TestCase):
         table.pack(fill="both", expand=True)
         rows = [("A", 1), ("A", 2)]
         app.favorite_list_payload = {
-            ("A", 1): ("A", 1, "Cape", False, None, False, 1, Quote(12, market=True), Quote(10, market=True)),
-            ("A", 2): ("A", 2, "Coiffe", True, None, False, 1, Quote(5), Quote()),
+            ("A", 1): ("A", 1, "Cape", False, None, (1, []), 1, Quote(12, market=True), Quote(10, market=True), 1),
+            ("A", 2): ("A", 2, "Coiffe", True, None, (1, []), 1, Quote(5), Quote(), 1),
         }
         table.set_rows(rows)
         root.update()

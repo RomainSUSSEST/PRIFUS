@@ -20,8 +20,8 @@ from .chrome import (
 )
 from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, banner_font, banner_title, header_gradient
 from .model import (
-    LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
-    total_quote,
+    LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, craft_batches, format_amount, key,
+    relative_date, scale_quote, total_quote,
 )
 from .motion import animate, cancel, reveal_from, slide
 from .overlay import Overlay
@@ -42,6 +42,7 @@ from .widgets import (
     SheetPrice,
     Row,
     RowCheck,
+    RowQuantity,
     RowList,
     ScrollTable,
     TableScrollbar,
@@ -178,7 +179,7 @@ class App:
         self.window_actions = (minimize, self.maximize_button, close)
         self.header.bind("<Configure>", self.draw_header)
 
-        pages = ("Fiche", "Catalogue", "Favoris")
+        pages = ("Fiche", "Catalogue", "À fabriquer")
         self.tabs = Tabs(self.root, pages, self.show_page)
         self.tabs.pack(fill="x")
 
@@ -208,7 +209,7 @@ class App:
         }
         self.build_comparison(self.pages["Fiche"])
         self.build_catalog(self.pages["Catalogue"])
-        self.build_favorites(self.pages["Favoris"])
+        self.build_favorites(self.pages["À fabriquer"])
 
     def draw_header(self, _event=None):
         width, height = self.header.winfo_width(), self.header.winfo_height()
@@ -296,7 +297,7 @@ class App:
         slide(self.pages, self.active_tab, label)
         self.tabs.set_active(label)
         self.active_tab = label
-        if label == "Favoris":
+        if label == "À fabriquer":
             self.root.after_idle(self.sync_favorite_tables)
 
     def build_catalog(self, parent):
@@ -319,10 +320,9 @@ class App:
         self.catalog_listing = ttk.Frame(parent, style="Surface.TFrame")
         self.catalog_listing.pack(fill="both", expand=True, padx=10)
         self.catalog_list = RowList(
-            self.catalog_listing, (("Prix", 122), ("Prix du craft", 122), ("", 52), ("", 58)),
+            self.catalog_listing, (("Prix", 122), ("Prix du craft", 122), ("", 52)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
             select_item=self.prepare_catalog_item,
-            stars=self.stars, toggle=self.toggle_catalog_favorite,
             copy_icon=self.ui_icons["copier"],
         )
         self.catalog_list.pack(fill="both", expand=True)
@@ -330,30 +330,31 @@ class App:
         self.catalog_list.canvas.bind("<Leave>", self.queue_sheet, add="+")
 
     def build_favorites(self, parent):
-        self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
+        self.favorite_tabs = Tabs(parent, ("Objets", "À acheter"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
         viewport = ttk.Frame(parent)
         viewport.pack(fill="both", expand=True)
         self.favorite_pages = {
             label: ttk.Frame(viewport, style="Surface.TFrame", padding=(10, 0))
-            for label in ("Liste", "Ingrédients")
+            for label in ("Objets", "À acheter")
         }
         self.favorite_best = tk.BooleanVar(parent)
         self.favorite_checks = []
-        listing = self.favorite_pages["Liste"]
+        listing = self.favorite_pages["Objets"]
         self.favorite_list = RowList(
             listing,
-            (("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
+            (("Qté", 52), ("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
             self.favorite_list_row, self.currency, name_heading="Nom",
             open_item=self.open_favorite_item, select_item=self.select_favorite_item,
             copy_icon=self.ui_icons["copier"],
             check_images=self.root.checkbox_images[:2], toggle_check=self.toggle_favorite_exclude,
+            toggle_quantity=self.set_craft_quantity,
         )
         self.favorite_list.pack(fill="both", expand=True)
         self.favorite_hdv_total, self.favorite_craft_total, self.favorite_craft_remaining = self.build_totals(
             listing, ("Total HDV", "Total craft", "Total restant"),
         )
-        recipes = self.favorite_pages["Ingrédients"]
+        recipes = self.favorite_pages["À acheter"]
         self.favorite_recipe_list = self.build_ingredient_table(recipes, favorite=True)
         self.favorite_recipe_list.pack(fill="both", expand=True)
         self.favorite_recipe_total, self.favorite_recipe_remaining = self.build_totals(
@@ -363,10 +364,10 @@ class App:
         self.favorite_empty.pack(side="bottom", anchor="w", pady=6)
         self.favorite_recipe_empty = ttk.Label(recipes, style="SurfaceMuted.TLabel")
         self.favorite_recipe_empty.pack(side="bottom", anchor="w", pady=6)
-        self.show_favorite_tab("Liste")
+        self.show_favorite_tab("Objets")
 
     def sync_favorite_tables(self):
-        cancel(self.favorite_pages["Liste"].master)
+        cancel(self.favorite_pages["Objets"].master)
         self.favorite_list.refresh()
         self.update_ingredient_table(self.favorite_recipe_list, self.favorite_parts)
         self.update_favorite_details()
@@ -377,7 +378,7 @@ class App:
         slide(self.favorite_pages, self.favorite_tab, label)
         self.favorite_tab = label
         self.favorite_tabs.set_active(label)
-        if label == "Ingrédients":
+        if label == "À acheter":
             self.root.after_idle(self.update_ingredient_table, self.favorite_recipe_list, self.favorite_parts)
 
     def build_totals(self, parent, headings):
@@ -445,9 +446,9 @@ class App:
 
         self.comparison = ttk.Frame(parent, style="Surface.TFrame")
         self.comparison.columnconfigure(0, weight=1)
-        self.heading = ItemHeading(self.comparison, self.toggle_favorite)
+        self.heading = ItemHeading(self.comparison, self.toggle_craft_list)
         self.heading.grid(row=0, column=0, sticky="ew")
-        self.favorite_button = self.heading.favorite
+        self.craft_list_button = self.heading.craft_list
         self.item_market = SheetPrice(self.heading, self.currency, "HDV")
         self.cost_labels = [SheetPrice(self.heading, self.currency, title) for title in ("Craft", "Restant", "Économie")]
         self.heading.prices = [self.item_market]
@@ -511,6 +512,7 @@ class App:
         self.status.set("" if server else "Sélectionnez un serveur dans les paramètres.")
         self.stock = self.store.inventory(server)
         self.favorites = self.store.favorites(server)
+        self.purge_invalid_craft_entries()
         self.refresh_readings()
         if self.name:
             self.display(self.name, self.item_id)
@@ -551,8 +553,7 @@ class App:
         note = lot_note(price, output) or (f"×{output}" if output > 1 else "")
         return Row(
             name, self.icon(item),
-            (self.to_amount(price, note), self.to_amount(craft), badges,
-             item.id in self.favorites if self.server.get() else ""),
+            (self.to_amount(price, note), self.to_amount(craft), badges),
         )
 
     def item_costs(self, name, item_id, item):
@@ -603,7 +604,7 @@ class App:
         origin = self.active_tab
         self.display(name, item_id)
         self.show_page("Fiche")
-        if origin in ("Catalogue", "Favoris"):
+        if origin in ("Catalogue", "À fabriquer"):
             self.sheet_origin = origin
 
     def return_from_sheet(self, _event):
@@ -665,7 +666,7 @@ class App:
             metadata.append(f"Niveau {item.level}")
         if item and item.kind:
             metadata.append(item.kind)
-        self.favorite_button.update_state(bool(item and item.id in self.favorites), bool(item and self.server.get()))
+        self.update_craft_list_button()
         recipe = self.recipe_for(name, item_id, item)
         parts = recipe[1] if recipe else ()
         output, price, full = self.item_costs(name, item_id, item)
@@ -1018,27 +1019,44 @@ class App:
             if date:
                 label.configure(text=relative_date(date))
 
-    def update_favorite_button(self):
+    def update_craft_list_button(self):
         item = self.resolve_item(self.name, self.item_id) if self.name else None
-        self.favorite_button.update_state(bool(item and item.id in self.favorites), bool(item and self.server.get()))
+        recipe = self.recipe_for(self.name, self.item_id, item) if item else None
+        craftable = recipe not in (None, False)
+        on_list = bool(item and item.id in self.favorites)
+        self.craft_list_button.update_state(on_list, bool(item and craftable and self.server.get()))
 
-    def toggle_favorite(self):
+    def toggle_craft_list(self):
         item = self.resolve_item(self.name, self.item_id)
-        if item:
-            self.toggle_item_favorite(item)
+        if not item or not self.server.get():
+            return
+        recipe = self.recipe_for(self.name, self.item_id, item)
+        if recipe in (None, False):
+            return
+        name = item.name or f"Objet nº {item.id}"
+        if item.id in self.favorites:
+            self.set_favorite(item.id, name, None)
+        else:
+            self.set_favorite(item.id, name, False, quantity=1)
+        self.update_craft_list_button()
 
-    def toggle_catalog_favorite(self, item_id):
-        self.toggle_item_favorite(self.catalog.items[item_id])
+    def purge_invalid_craft_entries(self):
+        if not self.catalog or not self.server.get():
+            return
+        server = self.server.get()
+        for item_id in list(self.favorites):
+            name, skip, quantity = self.favorites[item_id]
+            item = self.resolve_item(name, item_id)
+            if self.recipe_for(name, item_id, item) in (None, False):
+                self.store.set_favorite(server, item_id, name, None)
+        self.favorites = self.store.favorites(server)
 
-    def toggle_item_favorite(self, item):
-        if self.server.get():
-            name = item.name or f"Objet nº {item.id}"
-            self.set_favorite(item.id, name, None if item.id in self.favorites else False)
-            self.update_favorite_button()
-            self.catalog_list.refresh()
-
-    def set_favorite(self, item_id, name, excluded):
-        self.store.set_favorite(self.server.get(), item_id, name, excluded)
+    def set_favorite(self, item_id, name, excluded, *, quantity=None):
+        if quantity is None and item_id in self.favorites and excluded is not None:
+            quantity = self.favorites[item_id][2]
+        elif quantity is None:
+            quantity = 1
+        self.store.set_favorite(self.server.get(), item_id, name, excluded, quantity=quantity)
         self.favorites = self.store.favorites(self.server.get())
         self.refresh_favorites()
 
@@ -1047,10 +1065,9 @@ class App:
             self.favorite_draw_job = self.root.after_idle(self.draw_favorites)
 
     def favorite_list_row(self, key):
-        server, item_id, name, skip, item, recipe, output, price, craft = self.favorite_list_payload[key]
-        count = sum(size * lots for size, lots in price.lots) or output
-        title = f"{name} ×{count}" if count > 1 else name
-        note = lot_note(price, output) or (f"×{output}" if output > 1 else "")
+        server, item_id, name, skip, item, recipe, output, price, craft, wanted = self.favorite_list_payload[key]
+        title = f"{name} ×{wanted}" if wanted > 1 else name
+        note = lot_note(price, wanted) or (f"×{wanted}" if wanted > 1 else "")
         craft_empty = "Sans recette" if recipe is False else "Incomplet"
         craft_amount = self.to_amount(craft, empty=craft_empty)
         tint = None
@@ -1061,7 +1078,11 @@ class App:
                 craft_amount.value, craft_amount.note, empty=craft_amount.empty,
                 market=craft_amount.market, date=craft_amount.date, tint=tint,
             )
-        return Row(title, self.icon(item), (self.to_amount(price, note), craft_amount, RowCheck(skip)), copy_name=name)
+        return Row(
+            title, self.icon(item),
+            (RowQuantity(wanted), self.to_amount(price, note), craft_amount, RowCheck(skip)),
+            copy_name=name,
+        )
 
     def select_favorite_item(self, key):
         self.favorite_selection = key
@@ -1075,8 +1096,14 @@ class App:
     def toggle_favorite_exclude(self, key):
         server, item_id = key
         if server == self.server.get():
-            name, skip = self.favorites[item_id]
-            self.set_favorite(item_id, name, False if skip else True)
+            name, skip, quantity = self.favorites[item_id]
+            self.set_favorite(item_id, name, False if skip else True, quantity=quantity)
+
+    def set_craft_quantity(self, key, value):
+        server, item_id = key
+        if server == self.server.get():
+            name, skip, _ = self.favorites[item_id]
+            self.set_favorite(item_id, name, skip, quantity=value)
 
     def draw_favorites(self):
         self.favorite_draw_job = None
@@ -1086,35 +1113,33 @@ class App:
         payload = {}
         hdv_prices = []
         counts = Counter()
-        recipes_missing = False
         for item_id in entries:
-            name, skip = self.favorites[item_id]
+            name, skip, wanted = self.favorites[item_id]
             item = self.resolve_item(name, item_id)
             recipe = self.recipe_for(name, item_id, item)
-            output, price, craft = self.item_costs(name, item_id, item)
-            if recipe and self.favorite_best.get():
-                craft = self.ingredients_cost(recipe[1], best=True)
-            key = str(server), item_id
+            if recipe in (None, False):
+                continue
+            output, _, craft_unit = self.item_costs(name, item_id, item)
+            batches = craft_batches(wanted, output)
+            price = self.get_prices(name, item_id).quote(wanted)
+            if self.favorite_best.get():
+                craft_unit = self.ingredients_cost(recipe[1], best=True)
+            craft = scale_quote(craft_unit, batches)
+            key = (str(server), item_id)
             rows.append(key)
-            payload[key] = (server, item_id, name, skip, item, recipe, output, price, craft)
+            payload[key] = (server, item_id, name, skip, item, recipe, output, price, craft, wanted)
             if not skip:
                 hdv_prices.append(price)
             if skip:
                 continue
-            if recipe:
-                for part, part_id, quantity in recipe[1]:
-                    counts[part, part_id] += quantity
-            elif recipe is None:
-                recipes_missing = True
+            for part, part_id, quantity in recipe[1]:
+                counts[part, part_id] += quantity * batches
         self.favorite_parts = tuple(
             (name, item_id, quantity)
             for (name, item_id), quantity in sorted(counts.items(), key=lambda entry: (normalize(entry[0][0]), entry[0][1] or 0))
         )
         total = self.ingredients_cost(self.favorite_parts, best=self.favorite_best.get())
         remaining = self.ingredients_cost(self.favorite_parts, remaining=True, best=self.favorite_best.get())
-        if recipes_missing:
-            total = Quote(date=total.date)
-            remaining = Quote(date=remaining.date)
         self.favorite_list_payload = payload
         reset = self.favorite_row_server != server
         self.favorite_list.set_rows(rows, reset=reset)
@@ -1123,7 +1148,10 @@ class App:
         elif reset:
             self.favorite_list.selected = None
         self.favorite_row_server = server
-        prompt = "Ajoutez des favoris depuis leur fiche." if server else "Sélectionnez un serveur."
+        prompt = (
+            "Ajoutez des objets depuis leur fiche (bouton Fabriquer)."
+            if server else "Sélectionnez un serveur."
+        )
         self.favorite_empty.configure(text="" if entries else prompt)
         self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Item", empty="Incomplet")
         self.show_quote(self.favorite_craft_total, total, "Item", empty="Incomplet")
@@ -1134,10 +1162,9 @@ class App:
         self.favorite_recipe_server = server
         self.show_quote(self.favorite_recipe_total, total, "Item", empty="Incomplet")
         self.show_quote(self.favorite_recipe_remaining, remaining, "Item", empty="Incomplet")
-        self.favorite_recipe_empty.configure(text=(
-            "Au moins une recette est indisponible." if recipes_missing else
-            "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."
-        ))
+        self.favorite_recipe_empty.configure(
+            text="" if self.favorite_parts else "Aucun ingrédient à acheter pour les objets inclus.",
+        )
         self.update_favorite_details()
     def refresh_relative_dates(self):
         self.catalog_list.refresh()
@@ -1273,7 +1300,7 @@ class App:
     def apply_icons(self):
         # Defer image decoding and table redraws while a reveal is in progress.
         for view in (self.root.grab_current(), self.pages["Fiche"].master,
-                     self.favorite_pages["Liste"].master):
+                     self.favorite_pages["Objets"].master):
             if getattr(view, "_motion_job", None):
                 self.root.after(50, self.apply_icons)
                 return
@@ -1432,9 +1459,10 @@ class App:
                 "Cliquez sur « Voir les prix » pour afficher les prix des lots HDV de l’objet en fiche.",
                 "Double-cliquez sur un ingrédient pour afficher les prix de ses lots HDV.",
             )),
-            ("Favoris", (
-                "Ajoutez des objets aux favoris depuis le catalogue ou la fiche d’un objet.",
-                "Un objet exclu reste dans vos favoris. Il ne compte plus dans les totaux et ses ingrédients "
+            ("À fabriquer", (
+                "Ajoutez des objets fabricables depuis la fiche avec le bouton Fabriquer.",
+                "Réglez la quantité sur chaque ligne. Un objet exclu reste dans la liste. Il ne compte plus "
+                "dans les totaux et ses ingrédients "
                 "ne sont plus comptabilisés dans la liste des ingrédients.",
             )),
             ("Afficher les meilleurs prix", (
