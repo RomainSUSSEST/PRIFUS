@@ -1,10 +1,18 @@
 # Prifus
 
-Prifus 0.12.35 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.13.01 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Choix du thème
 
 Dans **Paramètres → Choix du thème**, survolez un cercle pour lire son nom. Cliquez sur un cercle ou utilisez Tab puis les flèches gauche et droite. L’aperçu change immédiatement. **Valider** enregistre le thème pour tous les serveurs. **Annuler** ou **Échap** rétablit le thème actif à l’ouverture des paramètres. Brakmar est le thème par défaut.
+
+## Catalogue et copie des noms
+
+Le catalogue complet reste chargé pour identifier les objets. La recherche affiche les objets fabricables par défaut. Cochez **Ingrédient de recette** pour inclure les ressources. Un objet à la fois fabricable et ingrédient apparaît dès que l’un des deux filtres est coché. Décochez les deux pour vider la liste.
+
+Dans le catalogue, les favoris et les tableaux d’ingrédients, le bouton à droite du nom copie le nom complet sans la quantité. Une confirmation « Copié » apparaît. Le collage et la recherche dans Dofus restent manuels.
+
+Pendant la lecture, une barre animée signale une identification en attente. L’actualisation manuelle du catalogue redevient disponible après l’arrêt de la lecture. Si le premier import échoue, cliquez sur **Actualiser** pour réessayer.
 
 ## Comparer les coûts
 
@@ -43,7 +51,7 @@ Au lancement, la fenêtre retrouve la position et les dimensions enregistrées �
 1. Gardez Dofus ouvert sur votre écran. Cliquez sur l’épingle à côté de l’engrenage pour garder Prifus au premier plan. Cliquez à nouveau pour le détacher. Ce choix vaut pour la session. Ouvrez les paramètres avec l’engrenage, choisissez votre serveur enregistré ou ajoutez-le, puis cliquez sur **Démarrer la lecture**.
 2. Affichez une infobulle ou ouvrez le panneau **Recettes**. Le nom et le niveau identifient l’objet dans le catalogue. Le panneau de Prifus affiche la recette et les icônes des ingrédients dès l’identification.
 3. Survolez les ingrédients pour relever leur **prix moyen unitaire**, puis consultez leurs offres en HDV pour compléter la comparaison avec les prix par lot. L’objet fabriqué reste affiché pendant la lecture des ingrédients de sa recette. Gardez chaque information visible jusqu’à ce que deux lectures concordent. En HDV, la barre d’état indique quand un relevé est en attente.
-4. Cliquez sur **Arrêter la lecture** pour mettre fin aux captures. Le **Catalogue** liste en premier les objets déjà lus sur ce serveur, de la lecture la plus récente à la plus ancienne. Les autres objets suivent par ordre alphabétique. Recherchez un objet par son nom, puis double-cliquez sur sa ligne ou appuyez sur Entrée pour ouvrir sa fiche.
+4. Cliquez sur **Arrêter la lecture** pour mettre fin aux captures. Le **Catalogue** liste en premier les objets déjà lus sur ce serveur, de la lecture la plus récente à la plus ancienne. Les autres objets correspondant aux filtres suivent par ordre alphabétique. Recherchez un objet par son nom, puis double-cliquez sur sa ligne ou appuyez sur Entrée pour ouvrir sa fiche.
 
 Le tutoriel reste disponible dans les paramètres. Ce panneau permet aussi de sélectionner, d'ajouter ou de supprimer un serveur. Lorsqu'il contient des prix, des favoris ou du stock, sa suppression demande une confirmation.
 

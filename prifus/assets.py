@@ -65,8 +65,8 @@ def tinted_icon(root, source, color, *, interior=None, outline=None):
 def clipboard_icon(master):
     size = 14
     rows = bytearray()
-    back = channels(blend(colors.SUNKEN, colors.MUTED, 0.4))
-    front = channels(blend(colors.SUNKEN, colors.TEXT, 0.16))
+    back = channels(blend(colors.SUNKEN, colors.MUTED, 0.68))
+    front = channels(blend(colors.SUNKEN, colors.TEXT, 0.82))
     for y in range(size):
         rows.append(0)
         for x in range(size):

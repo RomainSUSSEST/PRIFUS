@@ -1717,26 +1717,33 @@ class App:
                     except json.JSONDecodeError:
                         error = line.strip() or error
                         continue
-                    frames.put((frame, None))
+                    catalog = self.catalog
+                    try:
+                        analyzed = None if "unavailable" in frame else scan_frame(frame, catalog)
+                    except ValueError as exc:
+                        frames.put((None, None, exc))
+                        return
+                    frames.put((frame, catalog, analyzed))
             process.wait()
-            frames.put(({"stopped": error}, None))
+            frames.put(({"stopped": error}, None, None))
 
         def poll():
             if self.reader is not process:
                 return
             try:
-                frame, error = frames.get_nowait()
+                frame, catalog, analyzed = frames.get_nowait()
             except Empty:
                 pass
             else:
                 if frame is None:
-                    self.reader_error(error)
+                    self.reader_error(analyzed)
                     return
                 if "stopped" in frame:
                     self.stop_reader(frame["stopped"])
                     return
                 try:
-                    self.handle_frame(frame, server)
+                    if analyzed is None or catalog is self.catalog:
+                        self.handle_frame(frame, server, analyzed)
                 except (sqlite3.Error, ValueError) as error:
                     self.reader_error(error)
                     return
@@ -1766,7 +1773,7 @@ class App:
         else:
             self.reading_progress.hide()
 
-    def handle_frame(self, frame, server):
+    def handle_frame(self, frame, server, analyzed=None):
         if "unavailable" in frame:
             self.previous_frames.clear()
             self.confirmed_frame.clear()
@@ -1776,7 +1783,7 @@ class App:
             return
         if self.catalog is None:
             return
-        readings, uncertain = scan_frame(frame, self.catalog)
+        readings, uncertain = scan_frame(frame, self.catalog) if analyzed is None else analyzed
         parts = [part for reading in readings for part in reading_parts(reading)]
         current = set(parts)
         previous = set().union(*self.previous_frames)
@@ -1840,17 +1847,21 @@ class App:
         self.starting = False
         if process and process.poll() is None:
             process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
+            Thread(target=self.wait_for_capture, args=(process,), daemon=True).start()
         self.settings_button.set_enabled(True)
         self.capture_button.set_label("Démarrer la lecture", primary=True)
         self.capture_button.set_enabled(self.catalog is not None)
         self.sync_catalog_refresh()
         self.sync_reading_progress(False)
         self.status.set(status)
+
+    @staticmethod
+    def wait_for_capture(process):
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
     def reader_error(self, error):
         if isinstance(error, sqlite3.OperationalError) and "locked" in str(error).lower():

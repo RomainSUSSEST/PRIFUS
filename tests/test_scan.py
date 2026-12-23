@@ -113,6 +113,9 @@ class ScanTest(unittest.TestCase):
     def test_app_saves_confirmed_lot_despite_a_missed_frame_and_unstable_average(self):
         app = App.__new__(App)
         app.catalog = self.catalog
+        app.starting = False
+        app.reader = object()
+        app.reading_progress = Mock()
         app.store = Store(Path(":memory:"))
         self.addCleanup(app.store.db.close)
         app.previous_frames, app.confirmed_frame, app.market_session = deque(maxlen=2), set(), {}
