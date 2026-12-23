@@ -119,6 +119,9 @@ class ScanTest(unittest.TestCase):
         app.name = app.item_id = None
         app.resolve_item = Mock(return_value=None)
         app.status, app.refresh_readings, app.display = Mock(), Mock(), Mock()
+        app.starting = False
+        app.reader = object()
+        app.sync_reading_progress = Mock()
         server = "Test"
         item = self.catalog.items[1]
         first = equipment_frame()

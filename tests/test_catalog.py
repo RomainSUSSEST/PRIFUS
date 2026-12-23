@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 
 from prifus.assets import ASSETS
-from prifus.catalog import ensure_allowed_url, fetch_icon, valid_png
+from prifus.catalog import ensure_allowed_url, fetch_icon, refresh_catalog, valid_png, load_catalog
 
 
 class CatalogSecurityTest(unittest.TestCase):
@@ -33,3 +33,50 @@ class CatalogSecurityTest(unittest.TestCase):
             download.side_effect = None
             download.return_value = image
             self.assertEqual(fetch_icon(directory, 99), image)
+
+
+class CatalogRefreshTest(unittest.TestCase):
+    def test_refresh_catalog_initializes_missing_local_file(self):
+        version = "1.0.0.0"
+        mapped_items = [{
+            "ankama_id": 1,
+            "name": {"fr": "Anneau"},
+            "level": 200,
+            "type": {"name": {"fr": "Anneau"}},
+            "image": "https://static.ankama.com/dofus/www/game/items/200/99.png",
+        }, {
+            "ankama_id": 2,
+            "name": {"fr": "Bois"},
+            "level": 1,
+            "type": {"name": {"fr": "Bois"}},
+            "image": "https://static.ankama.com/dofus/www/game/items/200/98.png",
+        }]
+        raw_recipes = {
+            "objectsById": {"m_keys": {"Array": [1]}},
+            "references": {"RefIds": [{"data": {
+                "resultId": 1,
+                "resultQuantity": 1,
+                "ingredientIds": {"Array": [2]},
+                "quantities": {"Array": [8]},
+            }}]},
+        }
+
+        def fake_read_json(url, maximum=65_000_000):
+            if url.endswith("/releases/latest") or "releases/latest" in url:
+                return {"tag_name": version}
+            if url.endswith("MAPPED_ITEMS.json"):
+                return mapped_items
+            if url.endswith("recipes.json"):
+                return raw_recipes
+            raise AssertionError(url)
+
+        with TemporaryDirectory() as folder, patch("prifus.catalog.read_json", fake_read_json):
+            path = Path(folder) / "catalogue.json"
+            self.assertIsNone(load_catalog(path))
+            catalog = refresh_catalog(path)
+            self.assertIsNotNone(catalog)
+            self.assertTrue(path.is_file())
+            reloaded = load_catalog(path)
+            self.assertIsNotNone(reloaded)
+            self.assertEqual(reloaded.version, version)
+            self.assertIn(1, reloaded.recipes)

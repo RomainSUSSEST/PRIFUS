@@ -96,9 +96,6 @@ class App:
         self.favorite_selected_part = None
         self.prices = {}
         self.catalog_costs = {}
-        self._catalog_rows_all = ()
-        self._catalog_row_limit = 0
-        self._catalog_showing_more = False
         self.active_tab = None
         self.custom_header = False
         root.title(f"{APP_NAME} {VERSION}")
@@ -299,9 +296,7 @@ class App:
         slide(self.pages, self.active_tab, label)
         self.tabs.set_active(label)
         self.active_tab = label
-        if label == "Catalogue":
-            self.root.after_idle(self.sync_catalog_row_limit_to_viewport)
-        elif label == "Favoris":
+        if label == "Favoris":
             self.root.after_idle(self.sync_favorite_tables)
 
     def build_catalog(self, parent):
@@ -324,16 +319,13 @@ class App:
         self.catalog_listing = ttk.Frame(parent, style="Surface.TFrame")
         self.catalog_listing.pack(fill="both", expand=True, padx=10)
         self.catalog_list = RowList(
-            self.catalog_listing, (("Prix HDV", 122), ("Prix du craft", 122), ("", 52), ("", 58)),
+            self.catalog_listing, (("Prix", 122), ("Prix du craft", 122), ("", 52), ("", 58)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
             select_item=self.prepare_catalog_item,
-            stars=self.stars, toggle=self.toggle_catalog_favorite, reach_end=self.catalog_reach_end,
+            stars=self.stars, toggle=self.toggle_catalog_favorite,
             copy_icon=self.ui_icons["copier"],
         )
         self.catalog_list.pack(fill="both", expand=True)
-        self.catalog_more = GameButton(self.catalog_listing, "Afficher plus", self.show_more_catalog)
-        self.catalog_listing.bind("<Configure>", self.position_catalog_more)
-        self.catalog_list.canvas.bind("<Configure>", self.position_catalog_more, add="+")
         self.catalog_list.canvas.bind("<Motion>", self.queue_sheet, add="+")
         self.catalog_list.canvas.bind("<Leave>", self.queue_sheet, add="+")
 
@@ -351,7 +343,7 @@ class App:
         listing = self.favorite_pages["Liste"]
         self.favorite_list = RowList(
             listing,
-            (("Prix HDV", 122), ("Prix du craft", 122), ("Exclure", 58)),
+            (("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
             self.favorite_list_row, self.currency, name_heading="Nom",
             open_item=self.open_favorite_item, select_item=self.select_favorite_item,
             copy_icon=self.ui_icons["copier"],
@@ -491,71 +483,7 @@ class App:
         # Stable sort keeps unseen items in the catalogue's alphabetical order.
         rows.sort(key=lambda row: self.seen.get(row, "") if isinstance(row, int) else self.legacy_history[row],
                   reverse=True)
-        self._catalog_rows_all = tuple(rows)
-        if reset or self._catalog_row_limit < 1:
-            self._catalog_showing_more = False
-            self._catalog_row_limit = min(len(rows), self.catalog_page_size())
-        else:
-            self._catalog_row_limit = min(self._catalog_row_limit, len(rows))
-        self.catalog_list.set_rows(rows[:self._catalog_row_limit], reset=reset)
-        self.update_catalog_more_button()
-        self.root.after_idle(self.position_catalog_more)
-
-    def sync_catalog_row_limit_to_viewport(self):
-        if self._catalog_showing_more or not self._catalog_rows_all:
-            return
-        target = min(len(self._catalog_rows_all), self.catalog_page_size())
-        if self._catalog_row_limit >= target:
-            return
-        self._catalog_row_limit = target
-        self.catalog_list.set_rows(self._catalog_rows_all[:self._catalog_row_limit])
-        self.update_catalog_more_button()
-
-    def catalog_page_size(self):
-        count = self.catalog_list.visible_count()
-        if count < 1:
-            self.catalog_list.update_idletasks()
-            count = self.catalog_list.visible_count()
-        return max(1, count)
-
-    def catalog_reach_end(self):
-        self.show_more_catalog()
-
-    def show_more_catalog(self):
-        total = len(self._catalog_rows_all)
-        if self._catalog_row_limit >= total:
-            return
-        self._catalog_showing_more = True
-        self._catalog_row_limit = min(total, self._catalog_row_limit + self.catalog_page_size())
-        self.catalog_list.set_rows(self._catalog_rows_all[:self._catalog_row_limit])
-        self.update_catalog_more_button()
-
-    def catalog_list_content_bottom(self):
-        table = self.catalog_list
-        if not table.rows:
-            return table.header_height
-        rows = min(len(table.rows), table.visible_count())
-        return table.header_height + rows * table.row_height
-
-    def position_catalog_more(self, _event=None):
-        if len(self._catalog_rows_all) <= self._catalog_row_limit:
-            return
-        listing = self.catalog_listing
-        width = listing.winfo_width()
-        if width < 2:
-            return
-        top = self.catalog_list.winfo_y() + self.catalog_list_content_bottom()
-        bottom = listing.winfo_height()
-        if bottom <= top:
-            top = self.catalog_list.winfo_y()
-        self.catalog_more.place(x=width // 2, y=(top + bottom) // 2, anchor="center")
-
-    def update_catalog_more_button(self):
-        if len(self._catalog_rows_all) > self._catalog_row_limit:
-            self.catalog_listing.tk.call("raise", self.catalog_more._w)
-            self.position_catalog_more()
-        else:
-            self.catalog_more.place_forget()
+        self.catalog_list.set_rows(rows, reset=reset)
 
     def refresh_readings(self):
         server = self.server.get()
@@ -1405,7 +1333,6 @@ class App:
         self.capture_button.refresh_colors(colors.BACKGROUND)
         self.reading_progress.refresh_colors()
         self.refresh_button.refresh_colors()
-        self.catalog_more.refresh_colors()
         self.prices_button.refresh_colors()
         for check in (self.best_check, *self.favorite_checks):
             check.sync_caption()

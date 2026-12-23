@@ -306,13 +306,14 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(app.favorite_craft_total.displayed_amount[0], 101)
             from prifus.palette import colors
             from prifus.model import Quote
-            favorite = app.favorite_list.slots[0].controls
+            key = (app.server.get(), 1)
+            base = (app.server.get(), 1, "Arc", False, None, (1, [("Bois", None, 3)]), 1)
             for hdv, tint in ((Quote(120), None), (Quote(100, True), colors.NEGATIVE),
                               (Quote(101, True), colors.POSITIVE), (Quote(120, True), colors.POSITIVE),
                               (Quote(), None)):
-                data = (*favorite.data[:-2], hdv, Quote(101, True))
-                app.render_favorite_row(app.favorite_list, favorite, data)
-                self.assertEqual(favorite.craft.itemcget(favorite.craft.lines[0][0], "fill"), tint or colors.TEXT)
+                app.favorite_list_payload = {key: (*base, hdv, Quote(101, True))}
+                craft_amount = app.favorite_list_row(key).cells[1]
+                self.assertEqual(craft_amount.tint, tint)
             app.favorite_best.set(True)
             app.refresh_favorites()
             root.update()
@@ -322,7 +323,7 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(app.favorite_recipe_remaining.displayed_amount[0], 21)
             app.pin_button.command()
             root.update()
-            cell = app.favorite_recipe_list.slots[0].controls.price
+            cell = app.favorite_recipe_list.entries[0].price
             for _ in range(2):
                 cell.event_generate("<ButtonPress-1>")
                 cell.event_generate("<ButtonRelease-1>")
@@ -371,15 +372,15 @@ class ViewportTableTest(unittest.TestCase):
             }))
             app.show_page("Catalogue")
             root.update()
-            self.assertEqual(set(app._catalog_rows_all), {1})
+            self.assertEqual(set(app.catalog_list.rows), {1})
             app.catalog_show_ingredients.set(True)
             root.update()
-            self.assertEqual(set(app._catalog_rows_all), {1, 2, 3})
+            self.assertEqual(set(app.catalog_list.rows), {1, 2, 3})
             app.catalog_show_craftable.set(False)
             root.update()
-            self.assertEqual(set(app._catalog_rows_all), {2, 3})
+            self.assertEqual(set(app.catalog_list.rows), {2, 3})
 
-    def test_catalog_scroll_end_loads_more_rows(self):
+    def test_catalog_rowlist_keeps_all_rows_and_scrolls(self):
         from pathlib import Path
         from unittest.mock import patch
         from prifus.app import App, Store
@@ -396,42 +397,14 @@ class ViewportTableTest(unittest.TestCase):
             app.use_catalog(Catalog({"version": "test", "items": items, "recipes": recipes}))
             app.show_page("Catalogue")
             root.update()
-            page = app.catalog_page_size()
             table = app.catalog_list
+            total = len(table.rows)
+            visible = table.visible_count()
+            self.assertGreater(total, visible)
             table.scroll_to(1)
             root.update()
-            self.assertGreater(len(table.rows), page)
-            self.assertEqual(len(table.rows), page * 2)
-
-    def test_catalog_defers_rows_until_afficher_plus(self):
-        from pathlib import Path
-        from unittest.mock import patch
-        from prifus.app import App, Store
-        from prifus.catalog import Catalog
-
-        root = self.create_root(650, 520)
-        store = Store(Path(":memory:"))
-        self.addCleanup(store.close)
-        items = [(i, f"Objet {i:02d}", 1, "", None) for i in range(1, 41)]
-        recipes = [(i, 1, [(1, 1)]) for i in range(2, 41)]
-        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
-            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
-                app = App(root, store, Path("."))
-            app.use_catalog(Catalog({"version": "test", "items": items, "recipes": recipes}))
-            app.show_page("Catalogue")
-            root.update()
-            page = app.catalog_page_size()
-            total = len(app._catalog_rows_all)
-            self.assertGreater(total, page)
-            self.assertEqual(len(app.catalog_list.rows), page)
-            self.assertTrue(app.catalog_more.winfo_ismapped())
-            app.show_more_catalog()
-            root.update()
-            self.assertEqual(len(app.catalog_list.rows), min(total, page * 2))
-            app._catalog_row_limit = total
-            app.catalog_list.set_rows(app._catalog_rows_all)
-            app.update_catalog_more_button()
-            self.assertFalse(app.catalog_more.winfo_ismapped())
+            self.assertEqual(len(table.rows), total)
+            self.assertEqual(table.offset, table.max_offset())
 
     def test_catalog_information(self):
         from prifus.app import App
@@ -911,7 +884,7 @@ class ViewportTableTest(unittest.TestCase):
         app.toggle_favorite_exclude = lambda key: App.toggle_favorite_exclude(app, key)
         table = RowList(
             root,
-            (("Prix HDV", 122), ("Prix du craft", 122), ("Exclure", 58)),
+            (("Prix", 122), ("Prix du craft", 122), ("Exclure", 58)),
             render, app.currency, name_heading="Nom",
             open_item=app.open_favorite_item,
             select_item=app.select_favorite_item,
