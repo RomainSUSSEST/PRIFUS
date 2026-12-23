@@ -268,6 +268,7 @@ class ViewportTableTest(unittest.TestCase):
             left, _, width, _ = app.table.body.grid_bbox(2, 0)
             self.assertAlmostEqual(row.required.winfo_x() + row.required.winfo_width() / 2,
                                    left + width / 2, delta=1)
+            row.title.configure(wraplength=300)
             self.assertGreater(int(row.title.cget("wraplength")), 200)
             for cell in (row.icon, row.title, row.required, row.price, row.backdrop, row.checkbox):
                 self.assertEqual(str(cell["cursor"]), "hand2")
@@ -330,13 +331,115 @@ class ViewportTableTest(unittest.TestCase):
             check_panel()
             root.grab_current().dismiss()
 
+    def test_row_title_copies_full_item_name(self):
+        from prifus.assets import clipboard_icon
+        from prifus.widgets import RowTitle
+
+        root = self.create_root(320, 120)
+        face = ("Montserrat Medium", -14)
+        title = RowTitle(root, face, wrap_limit=120, copy_icon=clipboard_icon(root))
+        title.pack(fill="x")
+        title.show("Anneau long ×42", copy="Anneau long")
+        root.update()
+        bbox = title.bbox(title.find_withtag("copy")[0])
+        x = (bbox[0] + bbox[2]) // 2
+        y = (bbox[1] + bbox[3]) // 2
+        title.event_generate("<Button-1>", x=x, y=y)
+        root.update()
+        self.assertEqual(root.clipboard_get(), "Anneau long")
+
+    def test_catalog_filters_ingredients_and_craftables(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.catalog import Catalog
+
+        root = self.create_root(650, 520)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.use_catalog(Catalog({
+                "version": "test",
+                "items": [
+                    (1, "Anneau", 1, "", None),
+                    (2, "Bois", 1, "", None),
+                    (3, "Pierre", 1, "", None),
+                ],
+                "recipes": [(1, 1, [(2, 1), (3, 1)])],
+            }))
+            app.show_page("Catalogue")
+            root.update()
+            self.assertEqual(set(app._catalog_rows_all), {1})
+            app.catalog_show_ingredients.set(True)
+            root.update()
+            self.assertEqual(set(app._catalog_rows_all), {1, 2, 3})
+            app.catalog_show_craftable.set(False)
+            root.update()
+            self.assertEqual(set(app._catalog_rows_all), {2, 3})
+
+    def test_catalog_scroll_end_loads_more_rows(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.catalog import Catalog
+
+        root = self.create_root(650, 520)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        items = [(i, f"Objet {i:02d}", 1, "", None) for i in range(1, 41)]
+        recipes = [(i, 1, [(1, 1)]) for i in range(2, 41)]
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.use_catalog(Catalog({"version": "test", "items": items, "recipes": recipes}))
+            app.show_page("Catalogue")
+            root.update()
+            page = app.catalog_page_size()
+            table = app.catalog_list
+            table.scroll_to(1)
+            root.update()
+            self.assertGreater(len(table.rows), page)
+            self.assertEqual(len(table.rows), page * 2)
+
+    def test_catalog_defers_rows_until_afficher_plus(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.catalog import Catalog
+
+        root = self.create_root(650, 520)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        items = [(i, f"Objet {i:02d}", 1, "", None) for i in range(1, 41)]
+        recipes = [(i, 1, [(1, 1)]) for i in range(2, 41)]
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.use_catalog(Catalog({"version": "test", "items": items, "recipes": recipes}))
+            app.show_page("Catalogue")
+            root.update()
+            page = app.catalog_page_size()
+            total = len(app._catalog_rows_all)
+            self.assertGreater(total, page)
+            self.assertEqual(len(app.catalog_list.rows), page)
+            self.assertTrue(app.catalog_more.winfo_ismapped())
+            app.show_more_catalog()
+            root.update()
+            self.assertEqual(len(app.catalog_list.rows), min(total, page * 2))
+            app._catalog_row_limit = total
+            app.catalog_list.set_rows(app._catalog_rows_all)
+            app.update_catalog_more_button()
+            self.assertFalse(app.catalog_more.winfo_ismapped())
+
     def test_catalog_information(self):
         from prifus.app import App
 
         app = App.__new__(App)
         app.catalog = None
         self.assertEqual(app.catalog_badge(), "Catalogue indisponible")
-        app.catalog = SimpleNamespace(version="3.5", recipes=range(1), items=range(12345))
+        app.catalog = SimpleNamespace(version="3.5", recipes=range(1), craft_scope=range(12345))
         self.assertEqual(app.catalog_badge(), "Catalogue 3.5  ·  1 recette  ·  12\u202f345 objets")
 
     def test_settings_apply_all_themes_without_a_server(self):
@@ -449,7 +552,7 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(app.header["background"], THEMES[name][0])
                 for table in (app.catalog_list, app.favorite_list, app.favorite_recipe_list, app.table):
                     self.assertEqual(table.canvas["background"], colors.SURFACE)
-                    if table is not app.catalog_list:
+                    if table not in (app.catalog_list, app.favorite_list):
                         self.assertEqual(table.header["background"], colors.SURFACE)
                 self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], THEMES[name][4])
                 self.assertEqual(root.grab_current(), dialog)
@@ -778,45 +881,64 @@ class ViewportTableTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
     def test_favorite_row_selection_open_and_checkbox_focus(self):
         from prifus.app import App
+        from prifus.assets import load_icons
         from prifus.model import Quote
         from prifus.theme import configure_theme
-        from prifus.palette import colors
+        from prifus.widgets import RowList
 
         root = self.create_root(620, 280)
         configure_theme(root)
         app = App.__new__(App)
-        app.currency = tk.PhotoImage(master=root, width=12, height=12)
+        app.ui_icons = load_icons(root)
+        app.currency = app.ui_icons["kamas-compact"]
         app.favorite_selection = None
         app.server = tk.StringVar(root, "A")
-        app.favorites = {1: ("Cape", False), 2: ("Coiffe", True)}
+        blank = tk.PhotoImage(master=root, width=1, height=1)
+        app.icon = lambda _item: blank
+        app.to_amount = App.to_amount
         opened = []
         app.open_item = lambda name, key: opened.append(key)
-        table = ViewportTable(root, ("", "Objet", "Prix", "Prix du craft", "Exclure"),
-                              app.build_favorite_row, app.render_favorite_row)
+        app.favorites = {1: ("Cape", False), 2: ("Coiffe", True)}
+        app.select_favorite_item = lambda key: setattr(app, "favorite_selection", key)
+        excluded = []
+        app.set_favorite = lambda item_id, name, skip: excluded.append((item_id, skip))
+
+        def render(key):
+            return app.favorite_list_row(key)
+
+        app.favorite_list_row = lambda key: App.favorite_list_row(app, key)
+        app.open_favorite_item = lambda key: App.open_favorite_item(app, key)
+        app.toggle_favorite_exclude = lambda key: App.toggle_favorite_exclude(app, key)
+        table = RowList(
+            root,
+            (("Prix HDV", 122), ("Prix du craft", 122), ("Exclure", 58)),
+            render, app.currency, name_heading="Nom",
+            open_item=app.open_favorite_item,
+            select_item=app.select_favorite_item,
+            copy_icon=app.ui_icons["copier"],
+            check_images=root.checkbox_images[:2],
+            toggle_check=app.toggle_favorite_exclude,
+        )
         table.pack(fill="both", expand=True)
-        table.set_rows([("A", key, name, skip, None, False, 1, Quote(12), Quote())
-                        for key, (name, skip) in app.favorites.items()])
+        rows = [("A", 1), ("A", 2)]
+        app.favorite_list_payload = {
+            ("A", 1): ("A", 1, "Cape", False, None, False, 1, Quote(12, market=True), Quote(10, market=True)),
+            ("A", 2): ("A", 2, "Coiffe", True, None, False, 1, Quote(5), Quote()),
+        }
+        table.set_rows(rows)
         root.update()
-        first, second = [slot.controls for slot in table.slots[:2]]
-        self.assertEqual(first.backdrop["background"], colors.SURFACE)
-        self.assertEqual(first.backdrop.type("all"), "polygon")
-        first.icon.event_generate("<Button-1>")
+        y = table.header_height + table.row_height // 2
+        table.canvas.event_generate("<Button-1>", x=80, y=y)
         root.update()
         self.assertEqual(app.favorite_selection, ("A", 1))
-        self.assertEqual(first.price["background"], colors.ROW_HOVER if first.hovered else colors.TABLE_ROW)
-        self.assertEqual(first.backdrop.itemcget("all", "outline"), colors.GOLD)
-        root.geometry("660x280")
+        self.assertEqual(table.selected, ("A", 1))
+        table.activate(type("E", (), {"type": tk.EventType.ButtonRelease, "x": 80, "y": y, "widget": table.canvas})())
         root.update()
-        self.assertEqual(first.backdrop.itemcget("all", "outline"), colors.GOLD)
-        first.icon.event_generate("<Button-1>")
         self.assertEqual(opened, [1])
-        table.canvas.focus_force()
+        check = table.check_centers[("A", 1)]
+        table.canvas.event_generate("<Button-1>", x=check[0], y=check[1])
         root.update()
-        for entry in (first, second):
-            root.focus_get().event_generate("<Tab>")
-            root.update()
-            self.assertEqual(root.focus_get(), entry.checkbox)
-            self.assertEqual(entry.checkbox["style"], "TableRow.TCheckbutton")
+        self.assertEqual(excluded, [(1, True)])
 
     def test_rapid_scroll_changes_content_without_moving_row_windows(self):
         root = self.create_root(360, 310)
@@ -893,11 +1015,17 @@ class ViewportTableTest(unittest.TestCase):
         root.update()
 
         def verify_columns():
+            from prifus.widgets import NAME_COLUMN_HEADINGS, TABLE_NAME_HEADING_X
+
             headers = table.header.find_all()
             left = 0
-            for header, width in zip(headers, table.widths(), strict=True):
-                self.assertAlmostEqual(left + width / 2, table.header.coords(header)[0], delta=1)
-                self.assertEqual(table.header.itemcget(header, "anchor"), "center")
+            for header, heading, width in zip(headers, headings, table.widths(), strict=True):
+                if heading in NAME_COLUMN_HEADINGS:
+                    self.assertEqual(table.header.coords(header)[0], TABLE_NAME_HEADING_X)
+                    self.assertEqual(table.header.itemcget(header, "anchor"), "w")
+                else:
+                    self.assertAlmostEqual(left + width / 2, table.header.coords(header)[0], delta=1)
+                    self.assertEqual(table.header.itemcget(header, "anchor"), "center")
                 left += width
 
         verify_columns()

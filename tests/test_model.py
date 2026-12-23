@@ -5,8 +5,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from prifus.model import (
-    Prices, Quote, Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase, relative_date,
-    shared_reading_date, total_quote,
+    Prices, Quote, Recipe, ServerHasPrices, Store, craft_cost, format_amount, key, parse_amount, purchase,
+    relative_date, shared_reading_date, total_quote,
 )
 
 
@@ -201,6 +201,27 @@ class StoreTest(unittest.TestCase):
                 self.assertEqual(reopened.active_server(), "Tylezia")
             finally:
                 reopened.close()
+
+    def test_corrupt_offers_json_keeps_average(self):
+        now = "2026-01-02T00:00:00+00:00"
+        self.store.save_reading("Imagiro", "Laine", 170, 1, {1: 2}, now)
+        with self.store.db:
+            self.store.db.execute(
+                "UPDATE items SET offers = ? WHERE server_key = ? AND item_key = ?",
+                ("{broken", key("Imagiro"), self.store.item_key("Laine", None)),
+            )
+        prices = self.store.prices("Imagiro", "Laine")
+        self.assertEqual(prices.average, 170)
+        self.assertIsNone(prices.offers)
+
+    def test_file_database_uses_wal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "historique.sqlite3"
+            store = Store(path)
+            try:
+                self.assertEqual(store.db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            finally:
+                store.close()
 
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:

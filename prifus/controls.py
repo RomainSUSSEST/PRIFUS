@@ -275,8 +275,8 @@ class GameButton(tk.Canvas):
 
 
 class TableCheckbutton(ttk.Checkbutton):
-    def __init__(self, parent, *, surface=False, **options):
-        self.base_style = "Surface.TCheckbutton" if surface else "TableRow.TCheckbutton"
+    def __init__(self, parent, *, surface=False, style=None, **options):
+        self.base_style = style or ("Surface.TCheckbutton" if surface else "TableRow.TCheckbutton")
         super().__init__(parent, style=self.base_style, cursor="hand2", **options)
         self.bind("<ButtonPress-1>", lambda _: self.configure(style="Pointer." + self.base_style))
         self.bind("<FocusOut>", self.show_keyboard_focus)

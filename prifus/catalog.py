@@ -2,11 +2,13 @@ import json
 from http.client import HTTPException
 import os
 import re
+import struct
 import tempfile
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from . import VERSION
@@ -16,6 +18,12 @@ RELEASE = "https://api.github.com/repos/dofusdude/dofus3-main/releases/latest"
 EXPORTS = "https://github.com/dofusdude/dofus3-main/releases/download"
 ICONS = "https://api.dofusdu.de/dofus3/v1/img/item"
 ANKAMA_ICONS = "https://static.ankama.com/dofus/www/game/items/200"
+ALLOWED_HOSTS = frozenset({
+    "api.github.com",
+    "github.com",
+    "api.dofusdu.de",
+    "static.ankama.com",
+})
 
 
 def normalize(text):
@@ -43,13 +51,17 @@ class Catalog:
             for entry in data["recipes"]
         }
         self.ingredients = {ingredient for _, parts in self.recipes.values() for ingredient, _ in parts}
+        self.craft_scope = frozenset(self.recipes) | self.ingredients
         self.names = defaultdict(list)
         self.search_names = {}
         for item in self.items.values():
             self.search_names[item.id] = normalize(item.name)
             if item.name:
                 self.names[self.search_names[item.id]].append(item)
-        self.alphabetical = sorted(self.items, key=lambda identifier: (self.search_names[identifier], identifier))
+        self.alphabetical = sorted(
+            self.craft_scope,
+            key=lambda identifier: (self.search_names[identifier], identifier),
+        )
 
     def search(self, query):
         words = normalize(query).split()
@@ -73,13 +85,45 @@ class Catalog:
         return candidates[0] if len(candidates) == 1 else None
 
 
+def ensure_allowed_url(url):
+    host = urlparse(url).hostname
+    if host not in ALLOWED_HOSTS:
+        raise ValueError(f"Hôte distant non autorisé : {host or url}")
+
+
 def download(url, limit):
+    ensure_allowed_url(url)
     request = Request(url, headers={"User-Agent": f"DofusPrix/{VERSION}"})
     with urlopen(request, timeout=20) as response:
+        host = urlparse(response.geturl()).hostname
+        if host not in ALLOWED_HOSTS:
+            raise ValueError(f"Redirection vers un hôte non autorisé : {host or response.geturl()}")
         body = response.read(limit + 1)
     if len(body) > limit:
         raise ValueError("Le fichier distant dépasse la taille prévue.")
     return body
+
+
+def valid_png(data):
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    offset = 8
+    seen_ihdr = False
+    seen_idat = False
+    while offset + 8 <= len(data):
+        length = struct.unpack(">I", data[offset:offset + 4])[0]
+        chunk_type = data[offset + 4:offset + 8]
+        offset += 8
+        if offset + length + 4 > len(data):
+            return False
+        if chunk_type == b"IHDR":
+            seen_ihdr = length == 13
+        elif chunk_type == b"IDAT":
+            seen_idat = True
+        elif chunk_type == b"IEND":
+            return seen_ihdr and seen_idat and length == 0
+        offset += length + 4
+    return False
 
 
 def read_json(url, maximum=65_000_000):
@@ -151,12 +195,9 @@ def refresh_catalog(path, current_version=None):
 def fetch_icon(directory, icon, *, cache_only=False, refresh=False):
     path = directory / f"{icon}.png"
 
-    def valid(data):
-        return data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82")
-
     if not refresh and path.is_file():
         image = path.read_bytes()
-        if valid(image):
+        if valid_png(image):
             return image
     if cache_only:
         return None
@@ -165,7 +206,7 @@ def fetch_icon(directory, icon, *, cache_only=False, refresh=False):
             image = download(url, 512_000)
         except (OSError, ValueError, HTTPException):
             continue
-        if valid(image):
+        if valid_png(image):
             write_atomic(path, image)
             return image
     raise ValueError(f"PNG invalide ou indisponible : {icon}")

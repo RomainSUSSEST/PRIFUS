@@ -62,6 +62,27 @@ def tinted_icon(root, source, color, *, interior=None, outline=None):
     return rgba_image(root, width, height, rows)
 
 
+def clipboard_icon(master):
+    size = 14
+    rows = bytearray()
+    back = channels(blend(colors.SUNKEN, colors.MUTED, 0.4))
+    front = channels(blend(colors.SUNKEN, colors.TEXT, 0.16))
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            front_sheet = 2 <= x <= 8 and 5 <= y <= 12
+            back_sheet = 5 <= x <= 12 and 2 <= y <= 11 and not front_sheet
+            if front_sheet:
+                rows.extend(front)
+                rows.append(255)
+            elif back_sheet:
+                rows.extend(back)
+                rows.append(255)
+            else:
+                rows.extend((0, 0, 0, 0))
+    return rgba_image(master, size, size, rows)
+
+
 def load_icons(root):
     icons = {
         name: tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
@@ -70,6 +91,7 @@ def load_icons(root):
             "epingle", "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus", "epingle-active",
         )
     }
+    icons["copier"] = clipboard_icon(root)
     # Original PNG outline red level and interior RGB.
     for name, interior in (
         ("recette", (61, (158, 152, 152))),

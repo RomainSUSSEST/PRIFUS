@@ -1,6 +1,6 @@
 # Prifus
 
-Prifus 0.12.17 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.12.27 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Choix du thème
 
@@ -18,7 +18,7 @@ Le **Prix du craft** couvre la recette complète. Le **Prix du craft restant** d
 
 Cliquez sur l’étoile du catalogue ou de la fiche pour ajouter ou supprimer un favori. Le catalogue reste trié par dernière lecture, de la plus récente à la plus ancienne. À partir de 24 h, les infobulles indiquent le nombre de jours entiers. Dans le catalogue et la liste des favoris, un clic sélectionne la ligne et un double-clic ouvre la fiche. Échap ramène à la liste d’origine. Pour les recettes qui produisent plusieurs exemplaires, la comparaison porte sur une fabrication. Cochez **Exclure** pour retirer l'objet des totaux et ses ingrédients de l'onglet **Ingrédients**. Le **Total craft** dans **Liste** et le **Total à acheter** dans **Ingrédients** couvrent les quantités requises regroupées. Le **Total restant** déduit le stock une fois par ingrédient. Les favoris et le stock sont conservés par serveur.
 
-Le catalogue français de la version stable publiée par [Dofusdude](https://github.com/dofusdude/dofus3-main) fournit les objets, les recettes et les quantités. Le premier lancement nécessite Internet. Les lancements suivants peuvent utiliser le catalogue enregistré localement. Les icônes proviennent du [service d'images de Dofusdude](https://docs.dofusdu.de/dofus3/v1/) et sont mises en cache à leur premier affichage. Les données et les illustrations du jeu appartiennent à Ankama.
+Le catalogue français de la version stable publiée par [Dofusdude](https://github.com/dofusdude/dofus3-main) fournit les objets, les recettes et les quantités. Le premier lancement nécessite Internet : Prifus contacte uniquement GitHub (releases Dofusdude), [Dofusdu](https://docs.dofusdu.de/dofus3/v1/) et les serveurs d’images Ankama pour le catalogue et les icônes. Aucune autre donnée n’est envoyée. Les lancements suivants peuvent utiliser le catalogue enregistré localement. Les icônes sont mises en cache à leur premier affichage. Les données et les illustrations du jeu appartiennent à Ankama.
 
 ## Lancement sous Windows
 

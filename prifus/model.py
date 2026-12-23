@@ -215,8 +215,12 @@ def shared_reading_date(dates):
 
 class Store:
     def __init__(self, path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
+        if str(path) != ":memory:":
+            path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=10)
+        self.db.execute("PRAGMA busy_timeout=10000")
+        if str(path) != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS items (
                 server_key TEXT, item_key TEXT, server TEXT, name TEXT, seen TEXT,
@@ -376,12 +380,31 @@ class Store:
         }
 
     @staticmethod
+    def decode_offers(offers):
+        if offers is None:
+            return None
+        try:
+            parsed = json.loads(offers)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        lots = {}
+        for size, quote in parsed.items():
+            try:
+                lots[int(size)] = (quote[0], quote[1]) if quote is not None else (None, None)
+            except (TypeError, ValueError, IndexError):
+                continue
+        return lots
+
+    @staticmethod
     def decode_prices(row):
         if row is None:
             return Prices()
         average, quantity, average_at, offers, no_offers_at = row
-        lots = None if offers is None else {int(size): tuple(quote) for size, quote in json.loads(offers).items()}
-        return Prices(average, quantity, average_at, lots, no_offers_at)
+        return Prices(
+            average, quantity, average_at, Store.decode_offers(offers), no_offers_at,
+        )
 
     @staticmethod
     def item_key(name, item_id):
